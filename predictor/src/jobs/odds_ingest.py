@@ -143,6 +143,7 @@ def run_odds_ingest(api_key: str, closing: bool = False) -> dict:
             log.error("odds_ingest.fetch_error", sport=sport, error=str(exc))
             continue
 
+        seen_fixtures: set[int] = set()
         for row in h2h_rows:
             fixture_id = _find_fixture_id(row, fixtures)
             if fixture_id is None:
@@ -164,6 +165,15 @@ def run_odds_ingest(api_key: str, closing: bool = False) -> dict:
                 (fixture_id, row.bookmaker, row.odds_home, row.odds_draw, row.odds_away, closing),
             )
             upserted += 1
+
+            # Pour NBA, balldontlie stocke match_date à minuit UTC (pas l'heure réelle).
+            # On corrige avec le commence_time de l'Odds API, une fois par fixture.
+            if row.sport == "nba" and fixture_id not in seen_fixtures:
+                session.execute(
+                    "UPDATE fixtures SET match_date = %s WHERE id = %s AND sport = 'nba'",
+                    (row.commence_time, fixture_id),
+                )
+                seen_fixtures.add(fixture_id)
 
         for mrow in market_rows:
             fixture_id = _find_fixture_id(mrow, fixtures)
