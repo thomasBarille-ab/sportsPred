@@ -28,6 +28,18 @@ log = structlog.get_logger()
 
 _SPORT = "france_nt"
 
+# ID canonique pour la France dans la DB (correspond à l'ID API-Football)
+# Utilisé pour normaliser les fixtures issues d'ESPN / FDO (IDs différents)
+_FRANCE_CANONICAL_ID = "2"
+_FRANCE_TEAM_NAMES = frozenset({"France", "France National", "FRA"})
+
+
+def _normalize_team_id(team_id: str, team_name: str) -> str:
+    """Force l'ID France à '2' quel que soit le provider source."""
+    if team_name in _FRANCE_TEAM_NAMES:
+        return _FRANCE_CANONICAL_ID
+    return team_id
+
 _FINISHED_STATUSES = {"FT", "AET", "PEN"}
 _UPCOMING_STATUSES = {"NS", "TBD"}
 _CANCELLED_STATUSES = {"CANC", "ABD", "SUSP", "PST", "WO", "AWD"}
@@ -161,13 +173,15 @@ class FranceNTFDOProvider:
             if status == "FINISHED" and (hs is None or as_ is None):
                 return None
             dt = _parse_date(m.get("utcDate") or "")
+            h_name = m["homeTeam"]["name"]
+            a_name = m["awayTeam"]["name"]
             return FixtureDTO(
                 external_id=f"fdo_{m['id']}",
                 sport=_SPORT,
-                home_team_id=str(m["homeTeam"]["id"]),
-                home_team_name=m["homeTeam"]["name"],
-                away_team_id=str(m["awayTeam"]["id"]),
-                away_team_name=m["awayTeam"]["name"],
+                home_team_id=_normalize_team_id(str(m["homeTeam"]["id"]), h_name),
+                home_team_name=h_name,
+                away_team_id=_normalize_team_id(str(m["awayTeam"]["id"]), a_name),
+                away_team_name=a_name,
                 match_date=dt,
                 season=str(dt.year),
                 competition=self._COMPETITIONS.get(comp_code, "FRIENDLY"),
@@ -311,15 +325,15 @@ class FranceNTESPNProvider:
                 away_score = int(as_)
 
             dt = _parse_date(event.get("date", ""))
-            home_id = home.get("team", {}).get("id", home_name)
-            away_id = away.get("team", {}).get("id", away_name)
+            home_id = str(home.get("team", {}).get("id", home_name))
+            away_id = str(away.get("team", {}).get("id", away_name))
 
             return FixtureDTO(
                 external_id=f"espn_{event['id']}",
                 sport=_SPORT,
-                home_team_id=str(home_id),
+                home_team_id=_normalize_team_id(home_id, home_name),
                 home_team_name=home_name,
-                away_team_id=str(away_id),
+                away_team_id=_normalize_team_id(away_id, away_name),
                 away_team_name=away_name,
                 match_date=dt,
                 season=str(dt.year),

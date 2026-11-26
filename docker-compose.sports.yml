@@ -17,6 +17,8 @@ services:
       POSTGRES_DB: sports
       POSTGRES_USER: sports
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres_sports_data:/var/lib/postgresql/data
       - ./predictor/src/db/migrations:/docker-entrypoint-initdb.d:ro
@@ -59,8 +61,10 @@ services:
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
       AGENT_OLLAMA_URL: ${AGENT_OLLAMA_URL:-http://ollama:11434}
       AGENT_OLLAMA_MODEL: ${AGENT_OLLAMA_MODEL:-qwen2.5:7b}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     volumes:
       - predictor_models:/models
+      - .:/workspace
     networks:
       - sports-net
       - mediastack_sports-internal

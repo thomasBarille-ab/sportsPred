@@ -49,21 +49,31 @@ def _generate_explanation(
     outcome_label = {"home": "victoire domicile", "draw": "match nul", "away": "victoire extérieur"}
     label = outcome_label.get(predicted_outcome, predicted_outcome)
 
-    if sport == "ligue1":
+    if sport in ("ligue1", "france_nt"):
         elo_diff = round(snapshot.get("elo_diff", 0))
         dc_home = snapshot.get("dc_p_home", 0)
         dc_draw = snapshot.get("dc_p_draw", 0)
         dc_away = snapshot.get("dc_p_away", 0)
         home_form = int(snapshot.get("home_form_pts_last5", 0))
         away_form = int(snapshot.get("away_form_pts_last5", 0))
-        home_b2b = bool(snapshot.get("home_b2b", 0))
-        away_b2b = bool(snapshot.get("away_b2b", 0))
+        extra = ""
+        if sport == "france_nt":
+            comp_map = {0.0: "amical", 1.0: "Nations League", 2.0: "qualif.", 3.0: "tournoi"}
+            comp_label = comp_map.get(snapshot.get("competition_type", 0.0), "")
+            france_side = "domicile" if snapshot.get("france_is_home", 1.0) == 1.0 else "extérieur"
+            extra = f", compétition={comp_label}, France={france_side}"
+        elif sport == "ligue1":
+            home_b2b = bool(snapshot.get("home_b2b", 0))
+            away_b2b = bool(snapshot.get("away_b2b", 0))
+            extra = (
+                f", B2B domicile={'oui' if home_b2b else 'non'}"
+                f" / extérieur={'oui' if away_b2b else 'non'}"
+            )
         prompt = (
             f"Explique en 1 phrase concise (max 80 tokens) pourquoi le modèle prédit {label} "
             f"pour {home} vs {away}.\n"
             f"Features : Elo diff={elo_diff:+d}, Dixon-Coles {dc_home:.0%}/{dc_draw:.0%}/{dc_away:.0%}, "
-            f"forme {home} {home_form}pts / {away} {away_form}pts, "
-            f"B2B domicile={'oui' if home_b2b else 'non'} / extérieur={'oui' if away_b2b else 'non'}.\n"
+            f"forme {home} {home_form}pts / {away} {away_form}pts{extra}.\n"
             f"Proba : dom {p_home:.0%} / nul {p_draw:.0%} / ext {p_away:.0%}."
         )
     else:

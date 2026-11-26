@@ -22,6 +22,7 @@ class Settings:
     discord_webhook_url: str
     agent_ollama_url: str
     agent_ollama_model: str
+    github_token: str
 
 
 def _validate_hour(key: str, value: int) -> int:
@@ -55,6 +56,7 @@ def load_settings() -> Settings:
         discord_webhook_url=os.environ.get("DISCORD_WEBHOOK_URL", ""),
         agent_ollama_url=os.environ.get("AGENT_OLLAMA_URL", "http://ollama:11434"),
         agent_ollama_model=os.environ.get("AGENT_OLLAMA_MODEL", "qwen2.5:7b"),
+        github_token=os.environ.get("GITHUB_TOKEN", ""),
     )
 
 

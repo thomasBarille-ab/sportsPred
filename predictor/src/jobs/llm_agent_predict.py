@@ -17,27 +17,34 @@ from ..ingestion.web_search import search_match_context
 
 log = structlog.get_logger()
 
-_LOOKAHEAD_MIN = 5    # ne pas prédire un match déjà commencé
-_LOOKAHEAD_MAX = 90   # fenêtre : matchs qui démarrent dans les 90 prochaines minutes
+_LOOKAHEAD_MIN = 5        # ne pas prédire un match déjà commencé (ligue1/nba)
+_LOOKAHEAD_MAX = 90       # fenêtre courte : matchs dans les 90 prochaines minutes
+_NT_LOOKAHEAD_MIN = 120   # france_nt : 2h minimum avant le match
+_NT_LOOKAHEAD_MAX = 48 * 60  # france_nt : 48h maximum avant le match
 
 
 def _fetch_upcoming(now: datetime) -> list[dict]:
-    """Fixtures ligue1/nba sans prédiction agent, démarrant dans 5–90 min."""
+    """Fixtures sans prédiction agent dans les fenêtres configurées par sport."""
     horizon_min = now + timedelta(minutes=_LOOKAHEAD_MIN)
     horizon_max = now + timedelta(minutes=_LOOKAHEAD_MAX)
+    nt_min = now + timedelta(minutes=_NT_LOOKAHEAD_MIN)
+    nt_max = now + timedelta(minutes=_NT_LOOKAHEAD_MAX)
     return session.fetch_all(
         """
         SELECT f.id, f.sport, f.home_team_name, f.away_team_name, f.match_date
         FROM fixtures f
-        WHERE f.sport IN ('ligue1', 'nba')
-          AND f.status IN ('SCHEDULED', 'TIMED')
-          AND f.match_date BETWEEN %s AND %s
+        WHERE f.status IN ('SCHEDULED', 'TIMED')
           AND NOT EXISTS (
             SELECT 1 FROM llm_agent_predictions ap WHERE ap.fixture_id = f.id
           )
+          AND (
+            (f.sport IN ('ligue1', 'nba') AND f.match_date BETWEEN %s AND %s)
+            OR
+            (f.sport = 'france_nt' AND f.match_date BETWEEN %s AND %s)
+          )
         ORDER BY f.match_date
         """,
-        (horizon_min, horizon_max),
+        (horizon_min, horizon_max, nt_min, nt_max),
     )
 
 
@@ -112,8 +119,13 @@ def _h2h_str(rows: list[dict]) -> str:
 def _build_prompt(fixture: dict, home_form: list, away_form: list,
                   h2h: list, absents: list, snippets: dict) -> str:
     sport = fixture["sport"]
-    sport_label = "Ligue 1 (football)" if sport == "ligue1" else "NBA (basketball)"
-    outcomes = '"home" ou "draw" ou "away"' if sport == "ligue1" else '"home" ou "away"'
+    if sport == "ligue1":
+        sport_label = "Ligue 1 (football)"
+    elif sport == "france_nt":
+        sport_label = "Équipe de France — Match international (football)"
+    else:
+        sport_label = "NBA (basketball)"
+    outcomes = '"home" ou "draw" ou "away"' if sport in ("ligue1", "france_nt") else '"home" ou "away"'
     match_dt = fixture["match_date"]
     if isinstance(match_dt, datetime):
         date_str = match_dt.strftime("%d/%m/%Y %H:%M UTC")
@@ -185,7 +197,7 @@ def _call_ollama(url: str, model: str, prompt: str) -> dict:
 
 def _validate_response(data: dict, sport: str) -> tuple[str, int, str]:
     outcome = str(data.get("predicted_outcome", "")).lower()
-    valid = {"home", "away"} if sport == "nba" else {"home", "draw", "away"}
+    valid = {"home", "away"} if sport == "nba" else {"home", "draw", "away"}  # france_nt et ligue1 ont 3 issues
     if outcome not in valid:
         raise ValueError(f"predicted_outcome invalide : {outcome!r}")
     confidence = int(data.get("confidence", 50))

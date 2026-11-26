@@ -9,6 +9,7 @@ Planification UTC :
   10:00 — résumé Ollama
   18:00 — agent de contexte pré-match (météo + blessures, J-1)
   03:00 lundi — réentraînement Ligue 1 + NBA
+  04:30 lundi — agent ML amélioration autonome (post-retrain, Ligue1 + NBA)
   01/01 03:00 — backfill cotes historiques (idempotent, déclenchable manuellement)
 """
 
@@ -29,6 +30,7 @@ from .ingestion.football_data import FootballDataProvider
 from .ingestion.france_nt import FranceNTProvider
 from .jobs import evaluate, ingest, predict, retrain
 from .jobs.agent_analysis import run_agent_analysis_job
+from .jobs.ml_improvement_agent import run_ml_improvement_agent
 from .jobs.bet_simulation import run_bet_simulation
 from .jobs.context_agent import run_context_agent
 from .jobs.llm_agent_evaluate import run_llm_agent_evaluate
@@ -247,6 +249,15 @@ def _job_retrain(cfg: Settings) -> None:
         _log_job("retrain", sport, retrain.run_retrain, sport, cfg.model_storage_path)
 
 
+def _job_ml_improvement_agent(cfg: Settings) -> None:
+    for sport in ("ligue1", "nba"):
+        _log_job(
+            "ml_improvement_agent", sport,
+            run_ml_improvement_agent,
+            sport, cfg.model_storage_path, cfg.anthropic_api_key, cfg.github_token,
+        )
+
+
 def _check_drift_and_retrain(cfg: Settings) -> None:
     """Déclenche un retrain anticipé si les 2 derniers rapports d'agent recommandent un retrain.
 
@@ -296,9 +307,7 @@ def _check_drift_and_retrain(cfg: Settings) -> None:
                 reason="Agent recommande variant_to_test=no_odds, aucun challenger récent",
             )
             try:
-                from .jobs.retrain import _run_no_odds_variant
-                for sport in ("ligue1", "nba", "france_nt"):
-                    _run_no_odds_variant(sport, cfg.model_storage_path)
+                _job_retrain(cfg)
             except Exception as exc:
                 log.error("drift.no_odds_retrain_failed", error=str(exc))
 
@@ -358,7 +367,7 @@ def start_scheduler(cfg: Settings) -> None:
     scheduler.add_job(
         lambda: _job_summary(cfg),
         CronTrigger(hour=(h + 4) % 24, minute=0),
-        id="summary", name="Résumé Ollama",
+        id="summary", name="Résumé Claude",
         max_instances=1, coalesce=True,
     )
     scheduler.add_job(
@@ -367,18 +376,14 @@ def start_scheduler(cfg: Settings) -> None:
         id="retrain", name="Réentraînement modèles",
         max_instances=1, coalesce=True,
     )
+    # ml_improvement_agent désactivé — Hermes Agent gère l'amélioration autonome depuis le host
     scheduler.add_job(
         lambda: _job_context_agent(cfg),
         CronTrigger(hour=18, minute=0),
         id="context_agent", name="Agent contexte pré-match (météo + blessures J-1)",
         max_instances=1, coalesce=True,
     )
-    scheduler.add_job(
-        lambda: _job_llm_agent_predict(cfg),
-        CronTrigger(minute="*/30"),
-        id="llm_agent_predict", name="Agent LLM prédiction (1h avant chaque match)",
-        max_instances=1, coalesce=True,
-    )
+    # llm_agent_predict désactivé — Hermes Agent gère les prédictions LLM depuis le host
     scheduler.add_job(
         lambda: _job_odds_backfill(cfg),
         CronTrigger(month=1, day=1, hour=3, minute=0),

@@ -87,17 +87,17 @@ def _enrich_xg_ligue1() -> int:
         return 0
 
 
-def run_ingest(provider: DataProvider, sport: str) -> dict:
+def run_ingest(provider: DataProvider, sport: str, days_ahead: int = 14) -> dict:
     today = date.today()
     from_date = today - timedelta(days=7)
-    to_date   = today + timedelta(days=14)
+    to_date   = today + timedelta(days=days_ahead)
 
     log.info(
         "ingest.start",
         sport=sport,
         fenêtre=f"{from_date} → {to_date}",
         passé_jours=7,
-        futur_jours=14,
+        futur_jours=days_ahead,
     )
     n_upcoming = n_results = 0
 
@@ -202,7 +202,7 @@ def run_france_nt_ingest_and_lineups(provider, sport: str = "france_nt") -> dict
     from ..scoring.metrics import outcome_from_scores
     from .france_nt_backfill import _upsert_lineup
 
-    result = run_ingest(provider, sport)
+    result = run_ingest(provider, sport, days_ahead=90)
 
     if not isinstance(provider, FranceNTProvider):
         return result
